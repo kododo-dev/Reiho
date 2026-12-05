@@ -34,6 +34,8 @@ public sealed class ProblemDetailsTests : IAsyncLifetime
             .StartAsync();
 
         _client = _host.GetTestClient();
+        // What a browser client sends, e.g. Way.Shell: an empty request needs it, or a JSON content type.
+        _client.DefaultRequestHeaders.Add("X-Requested-With", "XMLHttpRequest");
     }
 
     public async ValueTask DisposeAsync()

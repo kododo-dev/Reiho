@@ -97,6 +97,8 @@ POST /DeleteUser
 | No body, parameterless constructor exists | Empty instance created |
 | No body, no parameterless constructor | `400 Bad Request`, problem details |
 | Body that is not valid JSON for the request | `400 Bad Request`, problem details; a value of the wrong type is named in `errors` |
+| Body without a JSON `Content-Type` (`application/json` or a `+json` type), or an empty request with another content type | `415 Unsupported Media Type`; a form or text body needs no CORS preflight, so it could come from another site. Requests that receive files take a form, guarded by antiforgery |
+| Empty request with neither a JSON `Content-Type` nor an `X-Requested-With` header | `415 Unsupported Media Type`; it needs no CORS preflight either (`fetch` in `no-cors` mode, `sendBeacon`). Way.Shell's `createApi` sends both; with curl, add `-H X-Requested-With:curl` |
 
 **Response:**
 
@@ -361,13 +363,13 @@ app.MapGroup("/ui").MapEmbeddedSpa(Assembly.GetExecutingAssembly(), o =>
 - Placeholders are replaced after the base path, in the order they were added.
 - Values are inserted as is. Encode them for where they land: JSON in a script, attribute encoding in an attribute.
 - A value is only computed when its placeholder appears in `index.html`.
-- `index.html` is never cached, so every request gets its own values. Other files are served unchanged.
+- `index.html` is never cached, so every request gets its own values. An `index.html` in a folder, such as `sub/index.html`, is handled the same way, with its own folder as the base path, and is also served for the folder itself (`/ui/sub/` and `/ui/sub`). Other files, other `.html` files too, are served unchanged.
 
 ### Caching behaviour
 
 | File | Cache-Control |
 |---|---|
-| `index.html` | `no-store` |
+| `index.html`, in any folder | `no-store` |
 | All other assets | `public, max-age=31536000, immutable` |
 
 Files are read once and cached in memory. Multiple SPAs mounted at different paths are cached independently.

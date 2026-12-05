@@ -144,6 +144,92 @@ public sealed class SpaServingTests : IAsyncLifetime
         var response = await _client!.GetAsync($"{GroupPrefix}/assets/app.js");
         Assert.Equal("public, max-age=31536000, immutable", response.Headers.CacheControl?.ToString());
     }
+
+    [Fact]
+    public async Task Asset_requested_with_other_casing_is_served_as_the_same_file()
+    {
+        var original = await _client!.GetByteArrayAsync($"{GroupPrefix}/assets/app.js");
+        var response = await _client!.GetAsync($"{GroupPrefix}/ASSETS/App.JS");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(original, await response.Content.ReadAsByteArrayAsync());
+    }
+
+    [Fact]
+    public async Task Explicit_index_html_is_treated_as_index()
+    {
+        var response = await _client!.GetAsync($"{GroupPrefix}/index.html");
+        var body = await response.Content.ReadAsStringAsync();
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
+        Assert.DoesNotContain("__BASE_PATH__", body);
+    }
+
+    [Fact]
+    public async Task Index_html_in_a_folder_is_a_document_with_the_folder_as_base_path()
+    {
+        var response = await _client!.GetAsync($"{GroupPrefix}/sub/index.html");
+        var body = await response.Content.ReadAsStringAsync();
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("text/html", response.Content.Headers.ContentType?.MediaType);
+        Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
+        Assert.Contains($"""<base href="{GroupPrefix}/sub/">""", body);
+    }
+
+    [Theory]
+    [InlineData("/sub/")]
+    [InlineData("/sub")]
+    [InlineData("/SUB/")]
+    public async Task Folder_with_an_index_html_serves_it(string path)
+    {
+        var response = await _client!.GetAsync(GroupPrefix + path);
+        var body = await response.Content.ReadAsStringAsync();
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
+        Assert.Contains("""<div id="sub">""", body);
+        Assert.Contains($"""<base href="{GroupPrefix}{path.TrimEnd('/')}/">""", body);
+    }
+
+    [Theory]
+    [InlineData("/assets/")]
+    [InlineData("/assets")]
+    public async Task Folder_without_an_index_html_returns_404(string path)
+    {
+        var response = await _client!.GetAsync(GroupPrefix + path);
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Other_html_file_is_served_as_an_asset()
+    {
+        var response = await _client!.GetAsync($"{GroupPrefix}/about.html");
+        var body = await response.Content.ReadAsStringAsync();
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("text/html", response.Content.Headers.ContentType?.MediaType);
+        Assert.Equal("public, max-age=31536000, immutable", response.Headers.CacheControl?.ToString());
+        // Served as it is: no placeholder replaced.
+        Assert.Contains("__BASE_PATH__", body);
+    }
+
+    [Theory]
+    [InlineData("/./assets/app.js")]
+    [InlineData("/assets/../assets/app.js")]
+    [InlineData("/assets//app.js")]
+    [InlineData("/assets%2Fapp.js")]
+    public async Task Path_spelled_other_than_in_the_manifest_returns_404(string path)
+    {
+        // Sent as is: HttpClient would remove the dots before the request reaches the server.
+        var context = await _host!.GetTestServer().SendAsync(c =>
+        {
+            c.Request.Method = "GET";
+            c.Request.Path = GroupPrefix + path;
+        });
+        Assert.Equal(404, context.Response.StatusCode);
+    }
 }
 
 public sealed class SpaServingWithExplicitBasePathTests : IAsyncLifetime
