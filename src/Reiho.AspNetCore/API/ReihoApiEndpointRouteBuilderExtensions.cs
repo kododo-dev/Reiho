@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.Routing.Patterns;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Primitives;
 
 namespace Kododo.Reiho.AspNetCore.API;
 
@@ -131,6 +132,30 @@ public static class ReihoApiEndpointRouteBuilderExtensions
                           || (ctx.Request.ContentLength is null
                               && ctx.Features.Get<IHttpRequestBodyDetectionFeature>()?.CanHaveBody == true);
 
+            // Only a request that receives files takes a form, which the endpoint's antiforgery metadata guards. The
+            // antiforgery middleware only records its verdict, and the form refuses to be read after a failed one; as
+            // for minimal APIs, the endpoint turns the post away, an empty one too. Checked first: after a failed verdict
+            // even HasFormContentType throws.
+            if (RequestInfo<TRequest>.ReceivesFiles && ctx.Features.Get<IAntiforgeryValidationFeature>() is { IsValid: false })
+                return (default, TypedResults.Problem(detail: "The antiforgery token is missing or not valid.", statusCode: StatusCodes.Status400BadRequest));
+            var takesForm = RequestInfo<TRequest>.ReceivesFiles && ctx.Request.HasFormContentType;
+
+            // Any other request is JSON. A form, or text/plain, needs no CORS preflight, so a cross-site page could post
+            // one with the user's cookies; a JSON content type cannot be sent without a preflight, so the body must say
+            // it is JSON. An empty request without a content type needs no preflight either (fetch in no-cors mode,
+            // sendBeacon), so it has to carry the JSON content type or an X-Requested-With header, which a cross-site
+            // page cannot add without a preflight; curl -X POST takes -H X-Requested-With:curl.
+            if (!takesForm)
+            {
+                if (hasBody || ctx.Request.ContentType is not null)
+                {
+                    if (!ctx.Request.HasJsonContentType())
+                        return (default, NotJson());
+                }
+                else if (StringValues.IsNullOrEmpty(ctx.Request.Headers.XRequestedWith))
+                    return (default, NoHeader());
+            }
+
             if (!hasBody)
             {
                 return RequestInfo<TRequest>.HasParameterlessConstructor
@@ -138,17 +163,8 @@ public static class ReihoApiEndpointRouteBuilderExtensions
                     : (default, BodyRequired());
             }
 
-            // Only a request that receives files takes a form: a form needs no CORS preflight, so it is open to
-            // cross-site posts, which the endpoint's antiforgery metadata guards against.
-            if (RequestInfo<TRequest>.ReceivesFiles)
-            {
-                // The antiforgery middleware only records its verdict, and the form refuses to be read after a failed
-                // one; as for minimal APIs, the endpoint turns the post away.
-                if (ctx.Features.Get<IAntiforgeryValidationFeature>() is { IsValid: false })
-                    return (default, TypedResults.Problem(detail: "The antiforgery token is missing or not valid.", statusCode: StatusCodes.Status400BadRequest));
-                if (ctx.Request.HasFormContentType)
-                    return await ReadFormAsync<TRequest>(ctx, ct);
-            }
+            if (takesForm)
+                return await ReadFormAsync<TRequest>(ctx, ct);
 
             try
             {
@@ -197,6 +213,14 @@ public static class ReihoApiEndpointRouteBuilderExtensions
     // A new result each time: the problem details service adds to the ProblemDetails it writes, e.g. a trace id.
     private static IResult BodyRequired() =>
         TypedResults.Problem(detail: "A JSON body is required for this request.", statusCode: StatusCodes.Status400BadRequest);
+
+    private static IResult NotJson() =>
+        TypedResults.Problem(detail: "The request body must be JSON, sent with Content-Type: application/json.",
+            statusCode: StatusCodes.Status415UnsupportedMediaType);
+
+    private static IResult NoHeader() =>
+        TypedResults.Problem(detail: "An empty request needs Content-Type: application/json or an X-Requested-With header.",
+            statusCode: StatusCodes.Status415UnsupportedMediaType);
 
     // The path names the field when the JSON is well formed but a value does not fit, or the request has no such field;
     // the message is not returned, as it names .NET types.

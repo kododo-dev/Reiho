@@ -24,8 +24,8 @@ curl -H Content-Type:application/json -d '{"customer":"Bo","lines":[{"quantity":
 curl -H Content-Type:application/json -d '{"id":99}' $B/api/GetOrder
 curl -H Content-Type:application/json -d '{"id":1}' $B/api/CancelOrder   # 204, then 409 the second time
 
-# A CSV download
-curl -X POST -OJ $B/api/ExportOrders
+# A CSV download; a request without a body needs X-Requested-With or a JSON content type
+curl -X POST -H X-Requested-With:curl -OJ $B/api/ExportOrders
 
 # An upload: a form post needs the antiforgery token and its cookie
 TOKEN=$(curl -s -c cookies $B/antiforgery | tr -d '"')

@@ -18,8 +18,7 @@ public static class ReihoSpaEndpointRouteBuilderExtensions
     private const string ImmutableCacheControl = "public, max-age=31536000, immutable";
     private const string BasePathConfigKey = "PathBase";
     
-    private static readonly ConcurrentDictionary<(Assembly, string), ConcurrentDictionary<string, CachedFile>>
-        PathCache = new();
+    private static readonly ConcurrentDictionary<(Assembly, string), SpaFiles> PathCache = new();
 
     private static readonly FileExtensionContentTypeProvider ContentTypeProvider = new();
 
@@ -48,8 +47,7 @@ public static class ReihoSpaEndpointRouteBuilderExtensions
             var basePathPlaceholder = options.BasePathPlaceholder;
 
             var provider = new ManifestEmbeddedFileProvider(assembly, rootPath);
-            var fileCache = PathCache.GetOrAdd((assembly, rootPath),
-                _ => new ConcurrentDictionary<string, CachedFile>());
+            var files = PathCache.GetOrAdd((assembly, rootPath), _ => SpaFiles.Index(provider));
 
             var configuredBasePath = endpoints.ServiceProvider.GetService<IConfiguration>()?[BasePathConfigKey];
 
@@ -61,17 +59,24 @@ public static class ReihoSpaEndpointRouteBuilderExtensions
                 var groupPrefix = routePattern.Replace("/{**filePath}", "");
                 var filePath = fullPath[groupPrefix.Length..];
 
-                bool isIndex;
+                // A folder, the root too, stands for its index.html: /sub/ and /sub serve sub/index.html.
+                var requested = filePath.TrimStart('/');
+                if (requested.Length == 0 || requested.EndsWith('/')) requested += IndexFileName;
 
-                if (string.IsNullOrEmpty(filePath) || filePath == "/")
+                // Only files present in the embedded manifest are served, under their canonical path, so the cache
+                // below holds at most one entry per file whatever casing or spelling the request used.
+                if (!files.Paths.TryGetValue(requested, out var canonicalPath)
+                    && !files.Paths.TryGetValue(requested + "/" + IndexFileName, out canonicalPath))
                 {
-                    filePath = IndexFileName;
-                    isIndex = true;
+                    context.Response.StatusCode = 404;
+                    return;
                 }
-                else
-                {
-                    isIndex = filePath.Equals(IndexFileName, StringComparison.OrdinalIgnoreCase);
-                }
+
+                filePath = canonicalPath;
+                // index.html in any folder is a document: never cached, with placeholders replaced and the base path of
+                // its own folder (see CalculateBasePath). Other .html files are assets like the rest.
+                var isIndex = IsIndex(filePath);
+                var fileCache = files.Cache;
 
                 if (fileCache.TryGetValue(filePath, out var cached))
                 {
@@ -134,6 +139,40 @@ public static class ReihoSpaEndpointRouteBuilderExtensions
         }
     }
 
+    private static bool IsIndex(string path) =>
+        path.Equals(IndexFileName, StringComparison.OrdinalIgnoreCase)
+        || path.EndsWith("/" + IndexFileName, StringComparison.OrdinalIgnoreCase);
+
+    private sealed class SpaFiles
+    {
+        public required Dictionary<string, string> Paths { get; init; }
+        public ConcurrentDictionary<string, CachedFile> Cache { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>
+        /// Lists every embedded file once, keyed case-insensitively like the manifest provider resolves them, with the
+        /// canonical relative path (no leading slash) as the value.
+        /// </summary>
+        public static SpaFiles Index(IFileProvider provider)
+        {
+            var paths = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            Collect(provider, "", paths);
+            return new SpaFiles { Paths = paths };
+        }
+
+        private static void Collect(IFileProvider provider, string directory, Dictionary<string, string> paths)
+        {
+            // The manifest provider resolves the root only as "/", not as an empty path.
+            foreach (var entry in provider.GetDirectoryContents(directory.Length == 0 ? "/" : directory))
+            {
+                var path = directory.Length == 0 ? entry.Name : directory + "/" + entry.Name;
+                if (entry.IsDirectory)
+                    Collect(provider, path, paths);
+                else
+                    paths.TryAdd(path, path);
+            }
+        }
+    }
+
     /// <summary>
     /// The configured base path for the prefix a reverse proxy stripped before the request reached the app. When the
     /// app applied it itself (<c>UsePathBase</c> with the same value), it is already in <c>Request.PathBase</c>, which
@@ -162,14 +201,10 @@ public static class ReihoSpaEndpointRouteBuilderExtensions
         var pathBase = context.Request.PathBase.HasValue ? context.Request.PathBase.Value : "";
         var path     = context.Request.Path.HasValue     ? context.Request.Path.Value     : "";
 
+        // Only index.html gets here: requested by name, or as its folder.
         string basePath;
-        if (path.EndsWith("/index.html", StringComparison.OrdinalIgnoreCase))
-            basePath = pathBase + path[..^"/index.html".Length];
-        else if (path.EndsWith(".html", StringComparison.OrdinalIgnoreCase))
-        {
-            var lastSlash = path.LastIndexOf('/');
-            basePath = lastSlash > 0 ? pathBase + path[..(lastSlash + 1)] : pathBase + "/";
-        }
+        if (path.EndsWith("/" + IndexFileName, StringComparison.OrdinalIgnoreCase))
+            basePath = pathBase + path[..^(IndexFileName.Length + 1)];
         else
         {
             basePath = pathBase + path;
