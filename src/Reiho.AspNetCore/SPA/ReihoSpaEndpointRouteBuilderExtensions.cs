@@ -53,11 +53,7 @@ public static class ReihoSpaEndpointRouteBuilderExtensions
 
             endpoints.MapGet("/{**filePath}", async context =>
             {
-                var endpoint = context.GetEndpoint() as RouteEndpoint;
-                var fullPath = context.Request.Path.Value ?? "";
-                var routePattern = endpoint?.RoutePattern.RawText ?? "";
-                var groupPrefix = routePattern.Replace("/{**filePath}", "");
-                var filePath = fullPath[groupPrefix.Length..];
+                var filePath = context.Request.RouteValues["filePath"] as string ?? "";
 
                 // A folder, the root too, stands for its index.html: /sub/ and /sub serve sub/index.html.
                 var requested = filePath.TrimStart('/');

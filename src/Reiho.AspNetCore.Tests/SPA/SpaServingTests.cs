@@ -34,6 +34,7 @@ public sealed class SpaServingTests : IAsyncLifetime
                     app.UseEndpoints(endpoints =>
                     {
                         // MapGroup provides the mount path — MapEmbeddedSpa has no path param.
+                        endpoints.MapGroup("/{tenant}/ui").MapEmbeddedSpa(ThisAssembly, rootPath: "SPA/TestSpa");
                         endpoints.MapGroup(GroupPrefix)
                                  .MapEmbeddedSpa(ThisAssembly, rootPath: "SPA/TestSpa");
                     });
@@ -42,6 +43,16 @@ public sealed class SpaServingTests : IAsyncLifetime
             .StartAsync();
 
         _client = _host.GetTestClient();
+    }
+
+    [Theory]
+    [InlineData("a")]
+    [InlineData("tenant-with-a-long-name")]
+    public async Task ParameterizedMountUsesActualPath(string tenant)
+    {
+        var prefix = $"/{tenant}/ui/";
+        Assert.Contains(prefix, await _client!.GetStringAsync(prefix));
+        Assert.Equal(await _client.GetStringAsync("/ui/assets/app.js"), await _client.GetStringAsync(prefix + "assets/app.js"));
     }
 
     public async ValueTask DisposeAsync()

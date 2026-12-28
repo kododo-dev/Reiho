@@ -9,7 +9,7 @@
   <ItemGroup>
     <ProjectReference Include="..\Reiho.AspNetCore\Reiho.AspNetCore.csproj" />
     <ProjectReference Include="..\Reiho.AspNetCore.Mcp\Reiho.AspNetCore.Mcp.csproj" />
-    <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="11.*" />
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="11.0.1" />
   </ItemGroup>
 
 </Project>

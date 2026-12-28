@@ -10,8 +10,8 @@
   </PropertyGroup>
 
   <PropertyGroup>
-    <AspNetCoreTestVersion Condition="'$(TargetFramework)' == 'net10.0'">10.*</AspNetCoreTestVersion>
-    <AspNetCoreTestVersion Condition="'$(TargetFramework)' == 'net11.0'">11.*</AspNetCoreTestVersion>
+    <AspNetCoreTestVersion Condition="'$(TargetFramework)' == 'net10.0'">10.0.16</AspNetCoreTestVersion>
+    <AspNetCoreTestVersion Condition="'$(TargetFramework)' == 'net11.0'">11.0.1</AspNetCoreTestVersion>
   </PropertyGroup>
 
   <ItemGroup>
@@ -25,9 +25,9 @@
     <!-- Follows the runtime too: the SDK prunes older versions as part of the shared framework,
          which drops the build task that writes the embedded files manifest. -->
     <PackageReference Include="Microsoft.Extensions.FileProviders.Embedded" Version="$(AspNetCoreTestVersion)" />
-    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.*" />
-    <PackageReference Include="xunit.v3" Version="3.*" />
-    <PackageReference Include="xunit.runner.visualstudio" Version="4.*">
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
+    <PackageReference Include="xunit.v3" Version="4.0.4" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="4.0.2">
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
